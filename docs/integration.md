@@ -46,12 +46,12 @@ The MCP server provides two tools over stdio:
 
 ### Tool 2: `ingest_file`
 
-**Description:** Ingest a PDF or EPUB file into the personal library.
+**Description:** Ingest a PDF, EPUB, Markdown, or Word (.docx) file into the personal library.
 
 **Input schema:**
 ```json
 {
-  "path": "string (absolute or relative path to PDF/EPUB)"
+  "path": "string (absolute or relative path to a .pdf, .epub, .md/.markdown, or .docx file)"
 }
 ```
 

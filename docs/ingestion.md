@@ -1,6 +1,6 @@
 # Ingestion Guide — Loading Your Corpus
 
-Detailed guidance for ingesting a considerable library of PDF and EPUB files into the personal knowledge engine.
+Detailed guidance for ingesting a considerable library of PDF, EPUB, Markdown, and Word (.docx) files into the personal knowledge engine.
 
 ---
 
@@ -104,12 +104,36 @@ Extracted:
 - Simple HTML tag matching (not a full HTML parser); malformed HTML may yield incomplete text.
 - Chapters and sections detected only via `<h1>` and `<h2>` tags; other heading levels ignored.
 
+### Word (.docx) Files
+
+**Supported:** `.docx` files (Office Open XML; case-insensitive extension matching). Legacy binary `.doc` files are not supported and are rejected as an unsupported file type.
+
+**Extraction:**
+- Title derived from filename stem (e.g., `quality-manual.docx` -> title `quality-manual`), same convention as Markdown. The built-in document title (`docProps/core.xml`) is deliberately ignored because it is often stale (e.g. `Document1` or a template name).
+- Read with pure-Rust crates (`zip` + `xml-rs`, already used by the EPUB path); no system dependencies.
+- Heading levels come from paragraph styles in `word/styles.xml`: a style's outline level (`w:outlineLvl`, 0 = level 1) or its built-in name `heading 1` ... `heading 9`. This works for localized Word (e.g. the Dutch style id `Kop1` keeps the built-in name `heading 1`). A paragraph's own outline level overrides its style; documents without `word/styles.xml` fall back to the style ids `Heading1` ... `Heading9`.
+- Level 1 headings become the **chapter**; level 2 headings become the **section** (resets on each new chapter); level 3 and deeper are folded into the body text, exactly like Markdown (see below).
+- The `Title` style is not treated as a heading; its text goes into the body.
+- Tabs and line breaks become spaces, non-breaking hyphens become `-`, and table cells are separated by spaces (tables are flattened to plain text).
+- Field codes, tracked deletions, and the source side of tracked moves are skipped, so moved text appears once. Text boxes stored as `mc:AlternateContent` are read from the `mc:Choice` branch only, so their text is not duplicated.
+- Paragraphs inside text boxes are merged into the surrounding paragraph's text; a heading style inside a text box never starts a chapter or section.
+- Table-of-contents entries (content controls, `w:sdt`) are indexed as ordinary body text.
+- Location metadata: `chapter > section`, same format as EPUB and Markdown.
+
+**Limitations:**
+- Footnotes, endnotes, comments, headers, and footers are not read.
+- List numbering (e.g. `1.` or `a)`) is lost; only the item text is kept.
+- Heading styles that only inherit their level through `w:basedOn` are not detected as headings.
+- Each part read from the archive (`word/document.xml`, `word/styles.xml`) is capped at 64 MiB uncompressed (zip-bomb guard); a larger part fails with a parse error.
+- Password-protected (encrypted) `.docx` files are not ZIP archives and fail with a parse error.
+- Embedded images are ignored (no OCR).
+
 ### Markdown Files
 
 **Supported:** `.md` and `.markdown` files (case-insensitive extension matching).
 
 **Extraction:**
-- Title derived from filename stem (e.g., `quality-manual.md` → title `quality-manual`), same convention as PDF/EPUB.
+- Title derived from filename stem (e.g., `quality-manual.md` -> title `quality-manual`), same convention as PDF and Word (.docx).
 - Leading YAML front matter (`---` ... `---`) is stripped unconditionally — it is not parsed into fields.
 - `#` headings become the **chapter**; `##` headings become the **section** (resets on each new `#`).
 - `###` and deeper headings are folded into the surrounding body text (not used for citations), mirroring how EPUB ignores heading levels beyond `<h2>`.
@@ -303,7 +327,7 @@ Total chunks: 123
 
 ### File Discovery
 
-- Recursively discovers `.pdf`, `.epub`, `.md`, and `.markdown` files (case-insensitive).
+- Recursively discovers `.pdf`, `.epub`, `.md`, `.markdown`, and `.docx` files (case-insensitive); legacy `.doc` files are skipped.
 - Skips all other file types silently (or reports error if `--verbose`).
 - Files are processed in sorted order for consistent runs.
 - Progress is printed per-file with chunk count.
@@ -472,6 +496,8 @@ If any query returns no results or low scores, investigate:
 5. **Sentence splitting** — Simple heuristic (may not work for all languages or punctuation styles).
 6. **No compaction** - Re-ingest is a whole-document upsert, but deletes and upserts leave LanceDB tombstones until a compaction (not implemented yet).
 7. **No resume** — Interrupted runs must be restarted from scratch.
+
+8. **Word (.docx) coverage** - Footnotes, headers, footers, and list numbering are not extracted; tables are flattened; parts over 64 MiB are rejected; legacy `.doc` is unsupported.
 
 ### Potential Future Improvements
 

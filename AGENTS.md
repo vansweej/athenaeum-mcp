@@ -135,7 +135,7 @@ only captures the non-obvious facts an agent would otherwise get wrong.
 
 ## Don't commit the corpus
 
-- `.gitignore` blocks `data/`, `corpus/`, and `*.pdf` / `*.epub` / `*.mobi`. The only
+- `.gitignore` blocks `data/`, `corpus/`, and `*.pdf` / `*.epub` / `*.mobi`, plus Word files (*.docx, *.doc). The only
   intentional exception is the canary fixtures under `crates/parser-spike/tests/fixtures/`.
   Never add real books or papers.
 
