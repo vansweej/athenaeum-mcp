@@ -27,8 +27,8 @@ flowchart LR
     end
     
     BR & SP & PL -->|MCP/stdio| S
-    S -->|search<br/>ingest_file| ENG
-    CLI -->|ingest| ENG
+    S -->|search<br/>ingest_file<br/>list_documents<br/>delete_document| ENG
+    CLI -->|ingest<br/>list / delete / prune| ENG
     
     ENG -->|POST /api/embed| OL
     ENG -->|vector kNN<br/>append| DB
@@ -48,7 +48,7 @@ flowchart LR
 - **Coding agents** — do **not** access the corpus (per design decision).
 
 **Two writers:**
-- **MCP server** — single-file ingestion via `ingest_file(path)` tool; used by agents during sessions.
+- **MCP server** - single-file ingestion via the `ingest_file(path)` tool, plus `list_documents` and `delete_document` (index rows only); used by agents during sessions.
 - **CLI binary** — bulk directory ingestion via `athenaeum-ingest`; used for corpus-scale loading.
 
 Both write to the same LanceDB store at `~/.local/share/athenaeum/data/athenaeum` (resolved at startup from `$XDG_DATA_HOME` or `$HOME`).
@@ -64,8 +64,8 @@ flowchart TB
     subgraph core["athenaeum-core<br/>(core search engine)"]
         cfg["config<br/>Config: db_path, table_name,<br/>ollama_url, embed_model, embed_dim"]
         emb["embed<br/>Embedder trait<br/>OllamaEmbedder<br/>FakeEmbedder (test)"]
-        sto["store<br/>Store: LanceDB wrapper<br/>Passage: source, location, text"]
-        eng["engine<br/>Engine&lt;E: Embedder&gt;<br/>add_passage()<br/>add_passages()<br/>search()"]
+        sto["store<br/>Store: LanceDB wrapper<br/>Passage: source, location, text<br/>DocInfo: doc_id, source, chunks"]
+        eng["engine<br/>Engine&lt;E: Embedder&gt;<br/>add_passage()<br/>add_passages()<br/>search()<br/>list_docs()<br/>delete_doc()"]
         srch["search<br/>SearchHit: source, location,<br/>text, score"]
         err["error<br/>CoreError variants"]
         
@@ -87,7 +87,7 @@ flowchart TB
         ing --> bin
     end
     
-    mcp["athenaeum-mcp-server<br/>(MCP server spine)<br/>search() tool<br/>ingest_file() tool"]
+    mcp["athenaeum-mcp-server<br/>(MCP server spine)<br/>search() tool<br/>ingest_file() tool<br/>list_documents() tool<br/>delete_document() tool"]
     
     spike["parser-spike<br/>(version canary)<br/>pdfium + epub"]
     

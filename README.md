@@ -44,9 +44,12 @@ become chapter/section citations; YAML front matter is stripped). See
 | Crate | Name | Role |
 |---|---|---|
 | `crates/core` | `athenaeum-core` | Ollama embedding + LanceDB storage + `search(query, k)` + `upsert_passages` write path |
-| `crates/ingest` | `athenaeum-ingest` | EPUB / PDF / Markdown parse, chunk, cite |
+| `crates/ingest` | `athenaeum-ingest` | EPUB / PDF / Markdown parse, chunk, cite; CLI `<DIR> [-r] [--prune]`, `list [--json]`, `delete <PATH>` |
 | `crates/mcp-server` | `athenaeum-mcp-server` | `rmcp` binary — the MCP server spine |
 | `crates/parser-spike` | `athenaeum-parser-spike` | Permanent pdfium + epub version canary |
+
+MCP tools: `search`, `ingest_file`, `list_documents`, and `delete_document` (destructive:
+removes index rows only, never the file). See `docs/integration.md`.
 
 ## Prerequisites
 
@@ -83,7 +86,7 @@ nix develop --command cargo fmt
 # Coverage (target ≥ 90%)
 nix develop --command cargo tarpaulin
 
-# Run the MCP server (exposes search(query, k) over stdio)
+# Run the MCP server (exposes search, ingest_file, list_documents, delete_document over stdio)
 # Requires Ollama running with nomic-embed-text
 # Data directory is resolved automatically (XDG_DATA_HOME if set, else ~/.local/share),
 # defaulting to ~/.local/share/athenaeum/data/athenaeum — no need to launch from the repo root.
