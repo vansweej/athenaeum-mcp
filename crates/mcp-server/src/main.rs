@@ -95,6 +95,7 @@ impl<E: Embedder + 'static> ServerHandler for AthenaeumServer<E> {
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
     use athenaeum_core::{embed::FakeEmbedder, SearchHit, Store};

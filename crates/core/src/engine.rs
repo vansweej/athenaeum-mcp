@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::embed::{Embedder, OllamaEmbedder};
 use crate::error::CoreError;
 use crate::search::SearchHit;
-use crate::store::{Passage, Store};
+use crate::store::{DocInfo, Passage, Store};
 
 /// Combines an embedder and a vector store into the core search interface.
 pub struct Engine<E: Embedder> {
@@ -124,6 +124,16 @@ impl<E: Embedder> Engine<E> {
             .collect();
 
         Ok(hits)
+    }
+
+    /// List every stored document with its passage count, sorted by `doc_id`.
+    pub async fn list_docs(&self) -> Result<Vec<DocInfo>, CoreError> {
+        self.store.list_docs().await
+    }
+
+    /// Delete all stored passages for `doc_id`; returns the number of rows removed.
+    pub async fn delete_doc(&self, doc_id: &str) -> Result<u64, CoreError> {
+        self.store.delete_doc(doc_id).await
     }
 }
 
@@ -268,5 +278,28 @@ mod tests {
             old_hits[0].text, "replacement chunk",
             "returned passage must be the replacement, not the old chunk"
         );
+    }
+
+    #[tokio::test]
+    async fn list_and_delete_docs_pass_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), "passages", 768).await.unwrap();
+        let engine = Engine::with_parts(FakeEmbedder { dim: 768 }, store, 768);
+
+        let passage = (
+            "book-a.epub".to_string(),
+            "p. 1".to_string(),
+            "alpha".to_string(),
+        );
+        engine.upsert_passages("d1", &[passage]).await.unwrap();
+
+        let docs = engine.list_docs().await.unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].doc_id, "d1");
+        assert_eq!(docs[0].source, "book-a.epub");
+        assert_eq!(docs[0].chunks, 1);
+
+        assert_eq!(engine.delete_doc("d1").await.unwrap(), 1);
+        assert!(engine.list_docs().await.unwrap().is_empty());
     }
 }

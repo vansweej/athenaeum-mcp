@@ -4,6 +4,7 @@
 //! satisfying the "raw source text" mandate: retrieved hits always carry the
 //! original passage, not a lossy reconstruction.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Fields, Schema};
 use futures::TryStreamExt;
-use lancedb::query::{ExecutableQuery, QueryBase};
+use lancedb::query::{ExecutableQuery, QueryBase, Select};
 use lancedb::{Connection, DistanceType, Table};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +52,20 @@ pub struct Passage {
     pub location: String,
     /// The raw passage text that was embedded.
     pub text: String,
+}
+
+/// Summary of one stored document, aggregated over its passages.
+///
+/// Produced by [`Store::list_docs`]. `doc_id` is the canonical absolute path
+/// used as the upsert/delete key; `chunks` is the number of stored rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocInfo {
+    /// Canonical absolute path of the source document (the dedup key).
+    pub doc_id: String,
+    /// Document title (the chunk title of its first stored row), not a path.
+    pub source: String,
+    /// Number of passages stored for this document.
+    pub chunks: usize,
 }
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
@@ -219,6 +234,76 @@ impl Store {
         self.add(vectors, passages).await
     }
 
+    /// List every stored document with its passage count, sorted by `doc_id`.
+    ///
+    /// LanceDB has no `DISTINCT`/`GROUP BY`, so this scans the `doc_id` and
+    /// `source` columns of every row (a plain query has no default limit) and
+    /// aggregates in memory. An empty table returns `Ok(vec![])`.
+    pub async fn list_docs(&self) -> Result<Vec<DocInfo>, CoreError> {
+        let table = self.table().await?;
+
+        let row_count = table
+            .count_rows(None)
+            .await
+            .map_err(|e| CoreError::StoreFailed(e.to_string()))?;
+
+        if row_count == 0 {
+            return Ok(vec![]);
+        }
+
+        let stream = table
+            .query()
+            .select(Select::columns(&["doc_id", "source"]))
+            .execute()
+            .await
+            .map_err(|e| CoreError::StoreFailed(e.to_string()))?;
+
+        let batches: Vec<RecordBatch> = stream
+            .try_collect()
+            .await
+            .map_err(|e| CoreError::StoreFailed(e.to_string()))?;
+
+        let mut docs: BTreeMap<String, DocInfo> = BTreeMap::new();
+        for batch in batches {
+            let doc_id_col = batch
+                .column_by_name("doc_id")
+                .ok_or_else(|| CoreError::StoreFailed("missing 'doc_id' column".to_string()))?
+                .as_string::<i32>();
+
+            let source_col = batch
+                .column_by_name("source")
+                .ok_or_else(|| CoreError::StoreFailed("missing 'source' column".to_string()))?
+                .as_string::<i32>();
+
+            for i in 0..batch.num_rows() {
+                let doc_id = doc_id_col.value(i);
+                let entry = docs.entry(doc_id.to_string()).or_insert_with(|| DocInfo {
+                    doc_id: doc_id.to_string(),
+                    source: source_col.value(i).to_string(),
+                    chunks: 0,
+                });
+                entry.chunks += 1;
+            }
+        }
+
+        Ok(docs.into_values().collect())
+    }
+
+    /// Delete every stored passage for `doc_id`.
+    ///
+    /// Returns the number of rows removed (`0` when nothing matched). The
+    /// predicate is SQL-quoted, so paths containing apostrophes are safe.
+    /// Deleted rows leave tombstones until the table is compacted.
+    pub async fn delete_doc(&self, doc_id: &str) -> Result<u64, CoreError> {
+        let table = self.table().await?;
+        let predicate = format!("doc_id = {}", sql_quote(doc_id));
+        let result = table
+            .delete(&predicate)
+            .await
+            .map_err(|e| CoreError::StoreFailed(e.to_string()))?;
+        Ok(result.num_deleted_rows)
+    }
+
     /// Search for the `k` passages nearest to `vector` using cosine distance.
     ///
     /// An empty table returns `Ok(vec![])` rather than an error.
@@ -326,6 +411,88 @@ mod tests {
         (0..dim).map(|i| (base + i as f32).sin()).collect()
     }
 
+    fn passage(doc_id: &str, source: &str, n: usize) -> Passage {
+        Passage {
+            doc_id: doc_id.to_string(),
+            source: source.to_string(),
+            location: format!("p.{n}"),
+            text: format!("chunk {n}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn list_docs_empty_store_returns_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), "passages", 8).await.unwrap();
+        assert!(store.list_docs().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_docs_aggregates_chunks_sorted_without_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), "passages", 8).await.unwrap();
+
+        // 12 rows (> lancedb DEFAULT_TOP_K of 10) for docB, 1 row for docA.
+        let vectors: Vec<Vec<f32>> = (0..13).map(|i| make_vector(i as f32, 8)).collect();
+        let mut passages: Vec<Passage> = (0..12).map(|n| passage("docB", "book-b", n)).collect();
+        passages.push(passage("docA", "book-a", 0));
+        store.add(&vectors, &passages).await.unwrap();
+
+        let docs = store.list_docs().await.unwrap();
+        assert_eq!(
+            docs,
+            vec![
+                DocInfo {
+                    doc_id: "docA".into(),
+                    source: "book-a".into(),
+                    chunks: 1,
+                },
+                DocInfo {
+                    doc_id: "docB".into(),
+                    source: "book-b".into(),
+                    chunks: 12,
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_doc_returns_deleted_row_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), "passages", 8).await.unwrap();
+
+        let vectors: Vec<Vec<f32>> = (0..3).map(|i| make_vector(i as f32, 8)).collect();
+        let passages = vec![
+            passage("docX", "x", 0),
+            passage("docX", "x", 1),
+            passage("docY", "y", 0),
+        ];
+        store.add(&vectors, &passages).await.unwrap();
+
+        assert_eq!(store.delete_doc("docX").await.unwrap(), 2);
+        assert_eq!(store.delete_doc("docX").await.unwrap(), 0);
+
+        let docs = store.list_docs().await.unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].doc_id, "docY");
+    }
+
+    #[tokio::test]
+    async fn delete_doc_quotes_apostrophe_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), "passages", 8).await.unwrap();
+
+        let apostrophe_doc = "O'Reilly - SICP.pdf";
+        let vectors = vec![make_vector(0.0, 8)];
+        store
+            .add(&vectors, &[passage(apostrophe_doc, "book", 0)])
+            .await
+            .unwrap();
+
+        assert_eq!(store.delete_doc(apostrophe_doc).await.unwrap(), 1);
+        assert!(store.list_docs().await.unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn empty_store_search_returns_empty() {
         let dir = tempfile::tempdir().unwrap();
@@ -369,7 +536,7 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].0.source, "book-a.epub");
         let score = (1.0_f32 - results[0].1).clamp(0.0, 1.0);
-        assert!(score >= 0.0 && score <= 1.0, "score out of range: {score}");
+        assert!((0.0..=1.0).contains(&score), "score out of range: {score}");
     }
 
     #[tokio::test]
