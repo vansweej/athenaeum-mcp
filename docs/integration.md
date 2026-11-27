@@ -67,6 +67,51 @@ The MCP server provides two tools over stdio:
 - `documents` — Number of documents ingested (always 1 for single-file ingestion).
 - `chunks` — Number of text chunks created.
 
+### Tool 3: `list_documents`
+
+**Description:** List every document stored in the library index.
+
+**Input schema:** none (empty object).
+
+**Output:** JSON array sorted by `doc_id`:
+```json
+[
+  { "doc_id": "/home/me/Documents/corpus/sicp.pdf", "source": "sicp", "chunks": 812 }
+]
+```
+
+- `doc_id` - Canonical absolute path; the key accepted by `delete_document`.
+- `source` - Document title.
+- `chunks` - Number of stored passages.
+
+### Tool 4: `delete_document`
+
+**Description:** DESTRUCTIVE. Removes a document's passages from the library index.
+The file on disk is never touched. If the file still sits in a watched corpus directory,
+the watcher will re-ingest it.
+
+**Input schema:**
+```json
+{
+  "path": "string (absolute doc_id from list_documents; the file may already be gone)"
+}
+```
+
+**Output:** JSON summary:
+```json
+{
+  "doc_id": "/home/me/Documents/corpus/sicp.pdf",
+  "deleted_chunks": 812
+}
+```
+
+A relative path or an unknown document returns an invalid-params error telling the agent
+to call `list_documents` for the exact ids.
+
+**Concurrency:** the MCP server and the `athenaeum-ingest` CLI are separate processes writing
+one LanceDB table with optimistic commits. A concurrent write can fail with a store error;
+retrying is safe. Deletes leave tombstones (no compaction yet).
+
 ### Server Instructions
 
 The server advertises itself with:
@@ -134,7 +179,7 @@ Then register it:
 
 ## Scoping the Tool to Specific Agents
 
-By default, MCP tools are available to all agents. To restrict `search` and `ingest_file` to only brainstorm, spar, and planner:
+By default, MCP tools are available to all agents. To restrict `search`, `ingest_file`, and `list_documents` to only brainstorm, spar, and planner (and keep the destructive `delete_document` away from them):
 
 ### Global Disable
 
@@ -164,24 +209,32 @@ In each agent's config, enable the tools:
     "brainstorm": {
       "tools": {
         "mcp/athenaeum/search": true,
-        "mcp/athenaeum/ingest_file": true
+        "mcp/athenaeum/ingest_file": true,
+        "mcp/athenaeum/list_documents": true
       }
     },
     "spar": {
       "tools": {
         "mcp/athenaeum/search": true,
-        "mcp/athenaeum/ingest_file": true
+        "mcp/athenaeum/ingest_file": true,
+        "mcp/athenaeum/list_documents": true
       }
     },
     "planner": {
       "tools": {
         "mcp/athenaeum/search": true,
-        "mcp/athenaeum/ingest_file": true
+        "mcp/athenaeum/ingest_file": true,
+        "mcp/athenaeum/list_documents": true
       }
     }
   }
 }
 ```
+
+`delete_document` is always registered by the server; access is controlled per agent.
+Enable `"mcp/athenaeum/delete_document": true` only for trusted agents that curate the
+library. A broad glob such as `athenaeum*` enables it for every matching agent, so narrow
+the glob (or disable `delete_document` explicitly) for untrusted agents.
 
 **Coding agents** (e.g., `build`, `reviewer`) do not get these tools, per the design decision: "coding agents do not access the corpus."
 
@@ -341,7 +394,7 @@ You should see:
 ### 2. Ingest a Test Document
 
 ```bash
-nix develop --command cargo run -p athenaeum-ingest -- /path/to/test/document.pdf
+nix develop --command cargo run -p athenaeum-ingest -- /path/to/test/folder
 ```
 
 ### 3. Invoke Search Through an Agent

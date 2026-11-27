@@ -110,7 +110,8 @@ only captures the non-obvious facts an agent would otherwise get wrong.
 
 - `core` — Engine / Embedder / Store / Config; the search engine.
 - `ingest` — extract + chunk, plus the `athenaeum-ingest` CLI binary (bulk loader).
-- `mcp-server` — the `rmcp` MCP binary (the spine); `search` + `ingest_file` tools.
+- `mcp-server` - the `rmcp` MCP binary (the spine); `search`, `ingest_file`, `list_documents`,
+  `delete_document` tools.
 - `parser-spike` — **permanent** pdfium/epub version canary, deliberately NOT part of the
   pipeline. Don't delete it or wire it into ingest.
 
@@ -122,8 +123,13 @@ only captures the non-obvious facts an agent would otherwise get wrong.
   when `XDG_DATA_HOME` is set and non-empty, otherwise `~/.local/share/athenaeum/data/athenaeum`.
   The path is always absolute — the CLI and server no longer need to be launched from the same
   working directory. Tests still override `db_path` with a `tempfile::tempdir()`.
-- LanceDB `Store::add()` is append-only with no dedup; re-ingesting a file duplicates rows
-  (see `docs/ingestion.md`).
+- Ingest is a whole-document upsert keyed on the canonical absolute path (`doc_id`):
+  re-ingesting a file replaces its rows. Raw `Store::add()` itself is still append-only.
+  `Store::delete_doc` / `athenaeum-ingest delete` / `--prune` remove index rows only and
+  leave LanceDB tombstones (no compaction yet). `--prune` skips when DIR has no supported
+  files and refuses to remove more than half of the in-scope docs without `--force-prune`.
+  CLI and MCP server are separate writers with optimistic commits; a concurrent-write
+  `StoreFailed` is safe to retry.
 - Bumping `lancedb` requires bumping `arrow-array` / `arrow-schema` in lockstep to the arrow
   version it re-exports (currently 58 for lancedb 0.30).
 

@@ -14,4 +14,4 @@ pub use embed::{Embedder, OllamaEmbedder};
 pub use engine::Engine;
 pub use error::CoreError;
 pub use search::SearchHit;
-pub use store::{Passage, Store};
+pub use store::{DocInfo, Passage, Store};

@@ -57,7 +57,8 @@ All commands run inside the dev shell:
 | **Format** | `nix develop --command cargo fmt` |
 | **Coverage** | `nix develop --command cargo tarpaulin` |
 | **Run MCP server** | `nix develop --command cargo run -p athenaeum-mcp-server` |
-| **Run CLI** | `nix develop --command cargo run -p athenaeum-ingest -- <DIR>` |
+| **Run CLI** | `nix develop --command cargo run -p athenaeum-ingest -- <DIR> [--recursive] [--prune]` |
+| **List / delete docs** | `nix develop --command cargo run -p athenaeum-ingest -- list` / `-- delete <PATH>` |
 
 **Coverage target:** ≥ 90% (UI and GPU functions excluded with `#[cfg(not(tarpaulin_include))]`).
 
@@ -122,7 +123,8 @@ See [ingestion.md](ingestion.md) for detailed instructions. For a quick test:
 
 ```bash
 # In a third terminal, from the repo root:
-nix develop --command cargo run -p athenaeum-ingest -- /path/to/a/test/document.pdf
+nix develop --command cargo run -p athenaeum-ingest -- /path/to/a/test/folder
+nix develop --command cargo run -p athenaeum-ingest -- list
 ```
 
 You should see:

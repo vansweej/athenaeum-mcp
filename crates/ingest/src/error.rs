@@ -21,6 +21,10 @@ pub enum IngestError {
 
     #[error("not yet implemented")]
     NotImplemented,
+
+    /// No rows are stored for the given `doc_id` (canonical absolute path).
+    #[error("no document stored for {0}")]
+    NotFound(String),
 }
 
 impl From<athenaeum_core::CoreError> for IngestError {
@@ -74,5 +78,11 @@ mod tests {
         // CoreError::NotImplemented → IngestError::NotImplemented
         let err: IngestError = CoreError::NotImplemented.into();
         assert!(matches!(err, IngestError::NotImplemented));
+    }
+
+    #[test]
+    fn not_found_message_names_doc_id() {
+        let err = IngestError::NotFound("/corpus/a.md".into());
+        assert_eq!(err.to_string(), "no document stored for /corpus/a.md");
     }
 }

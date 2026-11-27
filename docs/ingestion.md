@@ -4,12 +4,14 @@ Detailed guidance for ingesting a considerable library of PDF and EPUB files int
 
 ---
 
-## Overview: Two Entry Points
+## Overview: Entry Points
 
 | Method | Use Case | Scale |
 |--------|----------|-------|
 | **CLI: `athenaeum-ingest`** | Bulk directory ingestion | 10–1000+ documents |
 | **MCP tool: `ingest_file`** | Single file via agent | 1–5 documents per session |
+| **CLI: `athenaeum-ingest list` / `delete <PATH>` / `--prune`** | Inspect and remove stored documents | Any |
+| **MCP tools: `list_documents` / `delete_document`** | Inspect and remove via agent (delete is destructive) | Any |
 
 **Recommendation:** Use the CLI for corpus-scale loading. Use the MCP tool for ad-hoc ingestion during agent sessions.
 
@@ -216,11 +218,15 @@ flowchart TD
 ### Usage
 
 ```bash
-athenaeum-ingest <DIRECTORY> [OPTIONS]
+athenaeum-ingest <DIR> [OPTIONS]
+athenaeum-ingest list [--json]
+athenaeum-ingest delete <PATH>
 
-Options:
+Options (ingest form):
   -r, --recursive    Recursively ingest files in subdirectories
   -v, --verbose      Verbose output with detailed logging
+      --prune        After ingesting, remove stored documents under DIR whose files no longer exist
+      --force-prune  With --prune, allow removing more than half of the documents under DIR
   -h, --help         Print help information
 ```
 
@@ -240,6 +246,40 @@ nix develop --command cargo run -p athenaeum-ingest -- /path/to/documents --recu
 ```bash
 nix develop --command cargo run -p athenaeum-ingest -- /path/to/documents --recursive --verbose
 ```
+
+### Library management: list, delete, prune
+
+- `athenaeum-ingest list` prints `CHUNKS  DOC_ID` for every stored document; `--json` prints
+  an array of `{doc_id, source, chunks}`.
+- `athenaeum-ingest delete <PATH>` removes that document's passages from the index. The path
+  may already be gone from disk. An unknown path exits non-zero; run `athenaeum-ingest list`
+  to see the exact stored ids (canonical absolute paths).
+- A directory literally named `list` or `delete` must be written as `./list` / `./delete`.
+- `--prune` (opt-in, off by default) runs after the ingest loop. It removes stored documents
+  whose `doc_id` lies under DIR (only direct children without `--recursive`) and whose file
+  no longer exists. Documents ingested from outside DIR are never touched, and a parse
+  failure never prunes a file that still exists.
+- Prune safety stops (both print a message and exit 0, so a watcher never fails):
+  - If DIR contains no supported files (empty, unmounted, or half-synced folder), prune is
+    skipped entirely.
+  - If more than one and more than half of the in-scope documents are missing, prune is
+    skipped; re-run with `--prune --force-prune` to remove them. A single missing document
+    is always removed, even in a tiny corpus.
+- Renaming or moving a folder that holds more than half of the in-scope documents makes
+  every watcher run report the over-cap skip (search then returns duplicates under the old
+  and new ids) until `athenaeum-ingest <DIR> -r --prune --force-prune` is run once by hand.
+  The prune messages appear in the watcher's log.
+- For the watcher, append `--prune` to the existing command:
+  `athenaeum-ingest ~/Documents/corpus --recursive --verbose --prune`.
+- Delete and prune remove index rows only, never files. Every re-ingest, delete, and prune
+  leaves LanceDB tombstones; a watcher that re-ingests on every change accumulates them, and
+  compaction is not implemented yet.
+- The CLI and the MCP server are separate writers on one LanceDB table with optimistic
+  commits; a concurrent write may fail with a store error - just retry.
+- Known limitations: a document reached through a symlinked subdirectory is stored under
+  its resolved real path (outside DIR) and is never pruned by a prune of DIR; `doc_id`s are
+  case-sensitive; discovery follows directory symlinks, so a symlink loop inside DIR makes
+  discovery (ingest and prune) recurse until it fails.
 
 ### Output Example
 
@@ -430,7 +470,7 @@ If any query returns no results or low scores, investigate:
 3. **Markdown code/table flattening** — Fenced code blocks and tables are reduced to plain text; sentence-boundary chunking may split them awkwardly (v1 limitation).
 4. **Token estimation** — Approximate (1 word ≈ 1.3 tokens). Not a real tokenizer.
 5. **Sentence splitting** — Simple heuristic (may not work for all languages or punctuation styles).
-6. **No deduplication** — Re-ingesting creates duplicates.
+6. **No compaction** - Re-ingest is a whole-document upsert, but deletes and upserts leave LanceDB tombstones until a compaction (not implemented yet).
 7. **No resume** — Interrupted runs must be restarted from scratch.
 
 ### Potential Future Improvements
