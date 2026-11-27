@@ -15,6 +15,9 @@ corpus/
 *.epub
 *.pdf
 *.mobi
+# Word documents (corpus): *.docx and legacy *.doc
+*.docx
+*.doc
 
 # Exception: self-authored canary fixtures are safe to commit
 !crates/parser-spike/tests/fixtures/*.epub

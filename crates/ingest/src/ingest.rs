@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chunking::{chunk_text, ChunkingConfig};
 use crate::error::IngestError;
-use crate::extract::{extract_epub, extract_md, extract_pdf};
+use crate::extract::{extract_docx, extract_epub, extract_md, extract_pdf};
 use athenaeum_core::embed::Embedder;
 use athenaeum_core::Engine;
 
@@ -28,7 +28,8 @@ pub struct IngestSummary {
 /// Ingest the document at `path`, chunk it, and write chunks into the vector store.
 ///
 /// This function:
-/// 1. Determines file type (PDF or EPUB) from the file extension
+/// 1. Determines file type (PDF, EPUB, Markdown, or Word `.docx`) from the file extension;
+///    legacy binary `.doc` is rejected as unsupported
 /// 2. Extracts text and metadata using the appropriate extractor
 /// 3. Chunks the extracted text at sentence boundaries with overlap
 /// 4. Converts chunks to (source, location, text) tuples for insertion
@@ -59,6 +60,7 @@ pub async fn ingest<E: Embedder>(
         "pdf" => ingest_pdf(path).await?,
         "epub" => ingest_epub(path).await?,
         "md" | "markdown" => ingest_md(path).await?,
+        "docx" => ingest_docx(path).await?,
         _ => {
             return Err(IngestError::UnsupportedFileType(format!(
                 "unsupported file type: {}",
@@ -138,6 +140,28 @@ async fn ingest_epub(path: &Path) -> Result<Vec<Chunk>, IngestError> {
 /// Ingest a Markdown file
 async fn ingest_md(path: &Path) -> Result<Vec<Chunk>, IngestError> {
     let (title, sections) = extract_md(path).await?;
+    let mut chunks = Vec::new();
+
+    for section in sections {
+        let text_chunks = chunk_text(&section.text, ChunkingConfig::default());
+
+        for text_chunk in text_chunks {
+            chunks.push(Chunk {
+                title: title.clone(),
+                chapter: section.chapter.clone(),
+                section: section.section.clone(),
+                page: None,
+                text: text_chunk.text,
+            });
+        }
+    }
+
+    Ok(chunks)
+}
+
+/// Ingest a Word `.docx` file
+async fn ingest_docx(path: &Path) -> Result<Vec<Chunk>, IngestError> {
+    let (title, sections) = extract_docx(path).await?;
     let mut chunks = Vec::new();
 
     for section in sections {

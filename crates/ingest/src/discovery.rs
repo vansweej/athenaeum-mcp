@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use crate::error::IngestError;
 
-/// Recursively collect `.pdf`, `.epub`, `.md`, and `.markdown` files under `dir`, returned sorted.
+/// Recursively collect `.pdf`, `.epub`, `.md`, `.markdown`, and `.docx` files under `dir`,
+/// returned sorted. Legacy binary `.doc` files are not collected.
 ///
 /// When `recursive` is `false`, subdirectories are ignored. Extension matching
 /// is case-insensitive. I/O failures are mapped to [`IngestError::IoFailed`].
@@ -25,6 +26,7 @@ pub fn discover_documents(dir: &Path, recursive: bool) -> Result<Vec<PathBuf>, I
                         || ext_lower == "epub"
                         || ext_lower == "md"
                         || ext_lower == "markdown"
+                        || ext_lower == "docx"
                     {
                         files.push(path);
                     }
@@ -84,6 +86,21 @@ mod tests {
         assert!(names.contains(&"notes.md".to_string()));
         assert!(names.contains(&"readme.markdown".to_string()));
         assert!(!names.contains(&"skip.txt".to_string()));
+    }
+
+    #[test]
+    fn discovers_docx_but_not_legacy_doc() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("report.docx"), "docx").unwrap();
+        fs::write(dir.path().join("MEMO.DOCX"), "docx").unwrap();
+        fs::write(dir.path().join("legacy.doc"), "doc").unwrap();
+
+        let files = discover_documents(dir.path(), false).unwrap();
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, vec!["MEMO.DOCX", "report.docx"]);
     }
 
     #[test]
