@@ -50,7 +50,7 @@ use std::path::PathBuf;
 #[command(name = "relevance-eval")]
 #[command(about = "Evaluate search quality on a given corpus with a list of queries")]
 struct Args {
-    /// Directory containing PDF/EPUB files to ingest for the eval.
+    /// Directory containing PDF, EPUB, Markdown, or Word (.docx) files to ingest for the eval.
     #[arg(long, value_name = "DIR")]
     corpus: PathBuf,
 

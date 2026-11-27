@@ -482,6 +482,8 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "xml-rs",
+ "zip",
 ]
 
 [[package]]

@@ -40,6 +40,8 @@ async-trait  = "0.1"
 pdfium-render  = { version = "0.9.4", default-features = false, features = ["thread_safe", "image_latest", "pdfium_7763"] }   # latest: 0.9.4; bindings pinned to pdfium_7763 to match nixpkgs pdfium-binaries
 epub           = "2"                                         # latest: 2.1.5
 pulldown-cmark = { version = "0.13", default-features = false }
+zip            = { version = "3", default-features = false, features = ["deflate"] }   # same features epub 2.1.5 enables; reads .docx parts
+xml-rs         = "1"                                         # library name is `xml`; already locked via epub
 
 # TOML parsing (relevance-eval)
 toml         = "1"

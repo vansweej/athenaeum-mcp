@@ -1,5 +1,5 @@
-//! athenaeum-ingest - CLI for bulk ingestion of PDF, EPUB, and Markdown files into the
-//! personal library, plus `list`, `delete`, and guarded `--prune` library management.
+//! athenaeum-ingest - CLI for bulk ingestion of PDF, EPUB, Markdown, and Word (.docx) files
+//! into the personal library, plus `list`, `delete`, and guarded `--prune` library management.
 
 use anyhow::{Context, Result};
 use athenaeum_core::{Config, Engine, OllamaEmbedder};
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 #[derive(Parser, Debug)]
 #[command(name = "athenaeum-ingest")]
 #[command(
-    about = "Ingest PDF, EPUB, and Markdown files into the personal library, and list or delete stored documents",
+    about = "Ingest PDF, EPUB, Markdown, and Word (.docx) files into the personal library, and list or delete stored documents",
     long_about = None
 )]
 #[command(args_conflicts_with_subcommands = true)]
@@ -22,7 +22,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// Directory containing PDF, EPUB, or Markdown files to ingest
+    /// Directory containing PDF, EPUB, Markdown, or Word (.docx) files to ingest
     #[arg(value_name = "DIR")]
     directory: Option<PathBuf>,
 
@@ -87,7 +87,7 @@ async fn main() -> Result<()> {
 
     if files.is_empty() {
         println!(
-            "No PDF, EPUB, or Markdown files found in {}",
+            "No PDF, EPUB, Markdown, or Word (.docx) files found in {}",
             directory.display()
         );
         if args.prune {

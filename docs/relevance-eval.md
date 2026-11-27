@@ -14,7 +14,7 @@ passages — or whether it shreds technical prose / silently truncates content.
 
 - **Live Ollama** running with `nomic-embed-text` loaded.
 - **Nix shell:** run all commands inside `nix develop`.
-- **Corpus:** a directory with `.pdf` and/or `.epub` files to ingest for the eval.
+- **Corpus:** a directory with `.pdf`, `.epub`, `.md`/`.markdown`, and/or Word (.docx) files to ingest for the eval.
 
 ## How to run
 

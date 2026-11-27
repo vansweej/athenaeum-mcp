@@ -77,9 +77,9 @@ flowchart TB
     end
     
     subgraph ingest["athenaeum-ingest<br/>(ingestion pipeline)"]
-        ext["extract<br/>extract_pdf()<br/>extract_epub()<br/>extract_md()<br/>ExtractedDocument<br/>EpubSection"]
+        ext["extract<br/>extract_pdf()<br/>extract_epub()<br/>extract_md()<br/>extract_docx()<br/>ExtractedDocument<br/>EpubSection"]
         chk["chunking<br/>chunk_text()<br/>ChunkingConfig<br/>TextChunk"]
-        ing["ingest<br/>ingest()<br/>ingest_pdf()<br/>ingest_epub()<br/>ingest_md()<br/>IngestSummary"]
+        ing["ingest<br/>ingest()<br/>ingest_pdf()<br/>ingest_epub()<br/>ingest_md()<br/>ingest_docx()<br/>IngestSummary"]
         bin["bin/athenaeum-ingest<br/>(CLI: bulk directory)"]
         
         ext --> ing
@@ -154,7 +154,7 @@ When ingesting a document (via CLI or `ingest_file` tool):
 sequenceDiagram
     participant C as CLI / ingest_file tool
     participant I as ingest()
-    participant X as extract_pdf()<br/>extract_epub()<br/>extract_md()
+    participant X as extract_pdf()<br/>extract_epub()<br/>extract_md()<br/>extract_docx()
     participant K as chunk_text()
     participant E as Engine
     participant O as Ollama
@@ -175,10 +175,11 @@ sequenceDiagram
 ```
 
 **Key facts:**
-- File type determined by extension (`.pdf`, `.epub`, `.md`/`.markdown`).
+- File type determined by extension (`.pdf`, `.epub`, `.md`/`.markdown`, `.docx`); legacy `.doc` is unsupported.
 - **One embedding call per document** — all chunks batched together.
 - Chunking uses **sentence-boundary splitting** with configurable overlap.
-- Location metadata preserved: PDF uses `page N`, EPUB and Markdown use `chapter > section`.
+- Location metadata preserved: PDF uses `page N`, EPUB, Markdown, and Word (.docx) use `chapter > section`.
+- `extract_docx` is pure Rust too: it reads `word/document.xml` (plus optional `word/styles.xml`) with the `zip` and `xml-rs` crates already pulled in by `epub`, so it adds no native dependency; Word heading styles map to chapter/section exactly like Markdown headings. Each part is capped at 64 MiB uncompressed.
 - Append is idempotent at the LanceDB level but **creates duplicates** if re-run (no dedup).
 - `extract_md` uses `pulldown-cmark` (pure-Rust, no native dependency unlike the pdfium PDF path) — no build/toolchain burden, cross-compiles cleanly.
 
@@ -188,10 +189,12 @@ flowchart TD
     X -->|pdf| P["extract_pdf -> pages"]
     X -->|epub| E["extract_epub -> sections"]
     X -->|md / markdown| M["extract_md -> sections"]
+    X -->|docx| W["extract_docx -> sections"]
     X -->|other| U["Err: UnsupportedFileType"]
     P --> C[chunk_text]
     E --> C
     M --> C
+    W --> C
     C --> UP["upsert_passages(doc_id)"]
     UP --> DB[(LanceDB)]
 ```
@@ -240,8 +243,8 @@ LanceDB table `passages` (768-dim vectors):
 
 ### IngestError variants
 
-- `ParseFailed(String)` — PDF/EPUB/Markdown extraction failed.
-- `UnsupportedFileType(String)` — file extension not `.pdf`, `.epub`, `.md`, or `.markdown`.
+- `ParseFailed(String)` - PDF/EPUB/Markdown/Word (.docx) extraction failed (for `.docx`: not a ZIP archive, encrypted, missing `word/document.xml`, a part over 64 MiB, or no text).
+- `UnsupportedFileType(String)` - file extension not `.pdf`, `.epub`, `.md`, `.markdown`, or `.docx` (legacy `.doc` included).
 - `IoFailed(String)` — file I/O error.
 - `EmbedFailed(CoreError)` — embedding failed (from CoreError).
 - `StoreFailed(CoreError)` — storage failed (from CoreError).
